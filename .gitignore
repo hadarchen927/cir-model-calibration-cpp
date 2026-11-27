@@ -1,0 +1,26 @@
+# Compiled C++ files
+/main
+/test
+*.o
+*.out
+*.dSYM/
+
+# macOS
+.DS_Store
+
+# Editor settings
+.vscode/
+
+# LaTeX temporary files
+*.aux
+*.log
+*.toc
+*.out
+*.synctex.gz
+
+# Course-supplied materials
+CIRDataSet.csv
+CIRDataSet.mat
+cirpdf.m
+cirpdf.py
+blackboxopt.pdf
