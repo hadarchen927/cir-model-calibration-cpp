@@ -1,0 +1,675 @@
+% Uppsala University — 1TD184 Optimisation
+% Assignment 1, Option 1: Black-box optimisation
+% Written report. Upload the final main.cc and the interest-rate figure before submission.
+% Compile with pdfLaTeX on Overleaf or a local LaTeX editor.
+
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.5cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{listings}
+
+\hypersetup{hidelinks}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.65em}
+\renewcommand{\arraystretch}{1.18}
+
+% C++ code formatting (no external programs required)
+\lstset{
+  language=C++,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{blue!60!black},
+  commentstyle=\color{green!40!black},
+  stringstyle=\color{red!50!black},
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  stepnumber=1,
+  numbersep=8pt,
+  frame=single,
+  breaklines=true,
+  showstringspaces=false
+}
+
+\begin{document}
+  
+% -------------------------------------------------------
+% Title page — state your name even if working alone.
+% -------------------------------------------------------
+\begin{titlepage}
+  \centering
+  {\Large Uppsala University\par}
+  \vspace{0.5cm}
+  {\large 1TD184 Optimisation\par}
+  \vspace{2.5cm}
+  {\huge\bfseries Assignment 1\par}
+  \vspace{0.4cm}
+  {\LARGE Black-box Optimisation:\par}
+  {\LARGE Parameter Estimation in Financial Mathematics\par}
+  \vspace{1cm}
+  {\large Written Report — Option 1\par}
+  \vfill
+  \begin{tabular}{rl}
+    Student: & Songhua Chen \\
+    Submission: & Individual work \\
+    Date: & \today \\
+    Due date: & 4 December 2026
+  \end{tabular}
+  \vspace{1.5cm}
+\end{titlepage}
+
+\section{Introduction}
+
+This assignment estimates the three parameters of the Cox--Ingersoll--Ross (CIR) interest-rate model using black-box optimisation \cite{assignment}.
+The Cox--Ingersoll--Ross (CIR) model is given by
+\begin{equation}
+  \mathrm{d}X_t = a(b-X_t)\,\mathrm{d}t
+                    + \sigma\sqrt{X_t}\,\mathrm{d}W_t.
+  \label{eq:cir}
+\end{equation}
+Here, $a$ is the speed of mean reversion, $b$ is the long-term mean interest rate and $\sigma$ is the volatility parameter.
+\subsection{Observed data}
+
+
+The dataset \texttt{CIRDataSet} contains 1,000
+observations of interest rates, together with
+their corresponding time points.
+
+The observed interest rates range from
+approximately 2.49\% to 10\%, with a sample
+mean of approximately 4.96\%. The supplied time vector runs from
+0 to 499.5 with a spacing of 0.5 in dataset time units.
+
+Figure~\ref{fig:rates} illustrates the
+fluctuations in the observed interest rates.
+These data will be used to estimate the
+parameters of the CIR model.
+
+\begin{figure}[htbp]
+  \centering
+  \IfFileExists{figures/interest_rates.png}{%
+    \includegraphics[width=0.88\linewidth]{figures/interest_rates.png}%
+  }{%
+    \IfFileExists{interest_rates.png}{%
+      \includegraphics[width=0.88\linewidth]{interest_rates.png}%
+    }{%
+      \fbox{\parbox[c][4.5cm][c]{0.83\linewidth}{\centering
+        Placeholder: upload interest\_rates.png}}%
+    }%
+  }
+  \caption{Observed interest-rate data used for CIR parameter estimation.}
+  \label{fig:rates}
+\end{figure}
+
+\section{Task 1: Choice of Likelihood Intervals}
+\textbf{Question.} Why not solve the Fokker--Planck equation once
+from the initial observation over the entire three-year interval,
+instead of using likelihood contributions from consecutive observation intervals?
+
+Solving the Fokker--Planck equation from the initial time \(t_0\) can produce densities at future times, but it does not condition each transition on the intermediate observations. However, when estimating the CIR parameters using historical data, it is important to consider how interest rates actually changed between the starting and ending observations. Therefore, using consecutive time intervals is more appropriate because each transition is conditioned on the previous observation, allowing the likelihood function to incorporate information from the full observed time series.
+
+
+\section{Task 2: Objective Function}
+
+\subsection{Likelihood formulation}
+
+Let \(\theta=(a,b,\sigma)\) be the vector of 
+unknown parameters. For \(N\) observations
+\((t_i,x_i)\), the handout defines the 
+log-likelihood as
+
+\begin{equation}
+  \ell(\theta) = \sum_{i=1}^{N-1}
+  \log f(x_{i+1},t_{i+1}\mid x_i,t_i;\theta).
+  \label{eq:likelihood}
+\end{equation}
+
+Taking the logarithm transforms the product of
+transition densities into a sum, reducing the
+risk of numerical underflow and overflow.
+
+Since the optimization routine minimizes an
+objective function, the maximization of the
+log-likelihood is transformed into a minimization
+problem by introducing the negative log-likelihood:
+
+\begin{equation}
+  J(\theta) = -\ell(\theta)
+  = -\sum_{i=1}^{N-1}
+  \log f(x_{i+1},t_{i+1}\mid x_i,t_i;\theta).
+  \label{eq:nll}
+\end{equation}
+
+Minimizing \(J(\theta)\) is equivalent to
+maximizing the log-likelihood.
+
+\subsection{C++ implementation}
+
+Instead of MATLAB, C++17 was used to implement
+the objective function. The supplied MATLAB
+function \texttt{cirpdf.m} was translated into
+C++, using the Boost.Math library \cite{boost} to evaluate
+the noncentral chi-square probability density.
+
+The dataset contains 1,000 observations.
+The time points and observed interest rates
+are stored in two vectors. A loop evaluates
+the conditional probability density between
+each pair of consecutive observations,
+resulting in 999 transitions.
+
+For each transition, the natural logarithm of
+the density is added to the accumulated
+log-likelihood. The negative of this sum is
+returned as the objective function value.
+
+To avoid invalid parameter combinations,
+the following conditions are imposed:
+
+\begin{equation}
+  a>0,\quad b>0,\quad \sigma>0.
+\end{equation}
+
+The strict Feller condition used
+in the supplied MATLAB function is also imposed:
+
+\begin{equation}
+  2ab>\sigma^2.
+\end{equation}
+
+A penalty value of \(10^{10}\) is returned
+if any of these conditions are violated or
+if a calculated density is non-positive
+or non-finite.
+
+
+Listing~\ref{lst:nll} presents the C++
+implementation of the negative log-likelihood
+objective function.
+
+\begin{lstlisting}[
+    language=C++,
+    caption={Negative log-likelihood objective function},
+    label={lst:nll},
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    numbers=left,
+    frame=single
+]
+double negativeLogLikelihood(
+    double a, double b, double sigma,
+    const std::vector<double>& t,
+    const std::vector<double>& data) {
+
+    if (a <= 0 || b <= 0 || sigma <= 0) {
+        return 1e10;
+    }
+
+    if (2 * a * b <= sigma * sigma) {
+        return 1e10;
+    }
+
+    double logLikelihood = 0.0;
+
+    for (std::size_t i = 1; i < data.size(); i++) {
+        double p = cirpdf(
+            data[i], t[i],
+            data[i-1], t[i-1],
+            a, b, sigma);
+
+        if (p <= 0 || !std::isfinite(p)) {
+            return 1e10;
+        }
+
+        logLikelihood += std::log(p);
+    }
+
+    return -logLikelihood;
+}
+\end{lstlisting}
+
+\subsection{Verification of the objective function}
+
+Before performing the optimization, the objective
+function was evaluated using different values
+of \(\sigma\), while keeping \(a=0.8\) and
+\(b=0.05\) fixed.
+
+\begin{table}[htbp]
+  \centering
+  \begin{tabular}{cccr}
+    \hline
+    \(a\) & \(b\) & \(\sigma\) & \(J(\theta)\) \\
+    \hline
+    0.8 & 0.05 & 0.05 & -2454.97 \\
+    0.8 & 0.05 & 0.10 & -3009.10 \\
+    0.8 & 0.05 & 0.15 & -2826.65 \\
+    0.8 & 0.05 & 0.30 & \(10^{10}\) \\
+    \hline
+  \end{tabular}
+  \caption{Evaluation of the negative
+  log-likelihood for different trial parameters.}
+  \label{tab:objective_test}
+\end{table}
+
+As shown in Table~\ref{tab:objective_test},
+the smallest objective function value among
+the tested parameter combinations is obtained
+when \(\sigma=0.10\).
+
+For \(\sigma=0.30\), the Feller condition
+is violated since \(2ab=0.08\), whereas
+\(\sigma^2=0.09\). The objective function
+therefore returns the specified penalty value.
+
+These preliminary tests demonstrate that the
+objective function responds to changes in the
+parameters and rejects the tested invalid
+parameter combination. However, they do not
+establish the optimal parameter values.
+A numerical optimization algorithm is therefore
+used in Task 3.
+
+
+
+\section{Task 3: Parameter Estimation}
+
+\subsection{Optimization method}
+
+The objective function developed in Task 2
+was minimized using the NLopt library
+in C++ \cite{nlopt}.
+
+The optimization problem is formulated as
+
+\begin{equation}
+    \hat{\theta}
+    = \arg\min_{\theta} J(\theta),
+\end{equation}
+
+subject to
+
+\begin{equation}
+    a>0,\quad b>0,\quad \sigma>0,
+    \quad 2ab>\sigma^2.
+\end{equation}
+
+Initially, the COBYLA algorithm was selected
+because it is a derivative-free optimization
+method that supports nonlinear inequality
+constraints.
+
+The initial parameter values were chosen as
+
+\begin{equation}
+    \theta_0=(0.8,\,0.05,\,0.10).
+\end{equation}
+
+However, COBYLA reached the maximum number
+of function evaluations without satisfying
+the specified parameter stopping tolerance,
+even when the evaluation limit was increased
+from 2,000 to 20,000.
+
+Therefore, the BOBYQA algorithm was subsequently
+tested. BOBYQA is a derivative-free local
+optimization method that constructs quadratic
+approximations of the objective function.
+
+Since BOBYQA does not directly support nonlinear
+inequality constraints, the penalty implemented
+in Task 2 was retained to reject parameter
+combinations violating the Feller condition.
+
+\subsection{Optimization settings}
+
+For BOBYQA, the following settings were used:
+
+\begin{table}[htbp]
+    \centering
+    \begin{tabular}{lc}
+        \hline
+        Setting & Value \\
+        \hline
+        Number of parameters & 3 \\
+        Lower bounds & $10^{-6}$ \\
+        Initial step sizes &
+            $(0.5,\,0.002,\,0.01)$ \\
+        Relative parameter tolerance &
+            $10^{-7}$ \\
+        Absolute objective tolerance &
+            $10^{-8}$ \\
+        Maximum function evaluations & 5000 \\
+        \hline
+    \end{tabular}
+    \caption{Optimization settings for BOBYQA.}
+    \label{tab:settings}
+\end{table}
+
+\subsection{Comparison of optimization algorithms}
+
+The numerical results obtained from COBYLA
+and BOBYQA are presented in
+Table~\ref{tab:algorithm_comparison}.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabular}{lrrr}
+        \hline
+        & COBYLA & COBYLA & BOBYQA \\
+        & (Run 1) & (Run 2) & (Run 3) \\
+        \hline
+        $a$ & 3.827780 & 5.068206 & 5.598026 \\
+        $b$ & 0.0496115 & 0.0495704 & 0.0495656 \\
+        $\sigma$ & 0.128260 & 0.145945 & 0.153166 \\
+        NLL & -3176.340 & -3179.970 & -3180.144 \\
+        Evaluations & 2000 & 20000 & 56 \\
+        Status & 5 & 5 & 3 \\
+        \hline
+    \end{tabular}
+    \caption{Comparison of COBYLA and BOBYQA
+    optimization results.}
+    \label{tab:algorithm_comparison}
+\end{table}
+
+Both COBYLA runs returned status code 5,
+indicating that the maximum number of
+function evaluations was reached.
+
+In contrast, BOBYQA returned status code 3,
+indicating that the objective-function
+stopping tolerance was reached.
+
+The BOBYQA run required only 56 additional
+function evaluations. However, it was initialized
+using the parameter estimates from the second
+COBYLA run. Therefore, the evaluation counts
+alone do not constitute a fair comparison of
+the algorithms.
+
+BOBYQA was also tested from the original
+initial guess $(0.8,\,0.05,\,0.10)$ and reached
+the same reported objective value after
+69 function evaluations.
+
+This suggests that BOBYQA was more effective
+for this problem under the selected numerical
+settings.
+
+\subsection{Estimated CIR parameters}
+
+Using the BOBYQA result obtained from the
+original initial guess, the estimated parameters
+are
+
+\begin{equation}
+    \boxed{
+    \begin{aligned}
+        \hat{a} &= 5.598134941, \\
+        \hat{b} &= 0.04956560225, \\
+        \hat{\sigma} &= 0.1531677411.
+    \end{aligned}
+    }
+\end{equation}
+
+The corresponding negative log-likelihood is
+
+\begin{equation}
+    J(\hat{\theta})=-3180.143892.
+\end{equation}
+
+The Feller condition is satisfied since
+
+\begin{equation}
+    2\hat{a}\hat{b}-\hat{\sigma}^2
+    \approx 0.531490 > 0.
+\end{equation}
+
+The estimated long-term interest rate is
+approximately $4.96\%$. The parameter $\hat{a}$
+describes the speed of mean reversion, while
+$\hat{\sigma}$ controls the magnitude of the
+state-dependent random fluctuations.
+
+The estimated parameters are expressed using
+the time units of the supplied dataset.
+
+
+
+\section{Task 4: Sensitivity to Initial Guesses}
+
+\subsection{Experimental setup}
+
+To investigate the sensitivity of the optimization
+results to the choice of initial parameters,
+BOBYQA was applied using five different
+initial guesses.
+
+The optimization algorithm, stopping tolerances,
+initial step sizes and numerical safeguards
+were kept unchanged throughout the experiments.
+
+All tested initial parameter combinations
+satisfied the Feller condition.
+
+\begin{table}[htbp]
+    \centering
+    \begin{tabular}{cccc}
+        \hline
+        Run & $a_0$ & $b_0$ & $\sigma_0$ \\
+        \hline
+        1 & 5.068206 & 0.049570 & 0.145945 \\
+        2 & 0.8 & 0.05 & 0.10 \\
+        3 & 2.0 & 0.04 & 0.08 \\
+        4 & 8.0 & 0.07 & 0.20 \\
+        5 & 4.0 & 0.03 & 0.12 \\
+        \hline
+    \end{tabular}
+    \caption{Initial parameter combinations
+    used in the sensitivity analysis.
+    Values are rounded for presentation.}
+    \label{tab:initial_guesses}
+\end{table}
+
+\subsection{Numerical results}
+
+The estimated parameters and corresponding
+negative log-likelihood values are presented
+in Table~\ref{tab:sensitivity_results}.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabular}{crrrr}
+        \hline
+        Run & $\hat{a}$ & $\hat{b}$ &
+        $\hat{\sigma}$ & NLL \\
+        \hline
+        1 & 5.598026 & 0.04956560 & 0.153166
+          & -3180.143892 \\
+        2 & 5.598135 & 0.04956560 & 0.153168
+          & -3180.143892 \\
+        3 & 5.598167 & 0.04956562 & 0.153168
+          & -3180.143892 \\
+        4 & 5.598401 & 0.04956557 & 0.153172
+          & -3180.143891 \\
+        5 & 5.596867 & 0.04956560 & 0.153151
+          & -3180.143891 \\
+        \hline
+    \end{tabular}
+    \caption{Estimated parameters obtained
+    from different initial guesses.}
+    \label{tab:sensitivity_results}
+\end{table}
+
+\begin{table}[htbp]
+    \centering
+    \begin{tabular}{cccc}
+        \hline
+        Run & Evaluations & Status &
+        Feller margin \\
+        \hline
+        1 & 56  & 3 & 0.531479 \\
+        2 & 69  & 3 & 0.531490 \\
+        3 & 101 & 3 & 0.531493 \\
+        4 & 98  & 3 & 0.531514 \\
+        5 & 132 & 3 & 0.531369 \\
+        \hline
+    \end{tabular}
+    \caption{Convergence and feasibility
+    of the optimization results.}
+    \label{tab:convergence}
+\end{table}
+
+\subsection{Discussion}
+
+The numerical experiments show that different
+initial guesses lead to approximately the same
+estimated parameters.
+
+The difference between the largest and smallest
+reported objective function values is
+approximately $10^{-6}$.
+
+Furthermore, all five runs returned status
+code 3, indicating that the objective-function
+stopping tolerance was reached. All obtained
+solutions also satisfy the Feller condition.
+
+Although the final parameter estimates are
+nearly identical, the number of function
+evaluations varies between 56 and 132.
+This indicates that the choice of initial
+guess affects the computational effort.
+
+The small differences between the estimated
+parameters may be explained by numerical
+approximations and the stopping tolerances
+of the optimization algorithm.
+
+However, although the different initial guesses
+lead to approximately the same solution,
+the number of tested starting points is limited.
+Since BOBYQA is a local optimization algorithm,
+other regions of the parameter space may
+contain a lower minimum.
+
+Therefore, the experiments provide evidence
+of robustness with respect to the tested
+initial guesses, but do not guarantee
+global optimality.
+
+
+% Optional: only keep this plot if you have produced useful convergence data.
+% \begin{figure}[htbp]
+%   \centering
+%   \includegraphics[width=0.8\linewidth]{figures/convergence.png}
+%   \caption{Example optimization history.}
+%   \label{fig:convergence}
+% \end{figure}
+
+
+\section{Conclusion}
+
+In this assignment, black-box optimization
+was used to estimate the parameters of the
+Cox--Ingersoll--Ross interest rate model
+from a dataset containing 1,000 observations.
+
+The parameter estimation problem was formulated
+using maximum likelihood estimation.
+The negative log-likelihood was implemented
+in C++ using the Boost.Math library, and
+the optimization was performed using NLopt.
+
+Both COBYLA and BOBYQA were investigated. With the chosen settings,
+BOBYQA reached its objective-function stopping tolerance using fewer
+function evaluations.
+
+The estimated CIR parameters were approximately
+
+\begin{equation}
+    \hat{a}=5.5981,\qquad
+    \hat{b}=0.049566,\qquad
+    \hat{\sigma}=0.153168,
+\end{equation}
+
+with a corresponding negative log-likelihood
+of $-3180.143892$.
+
+Experiments using five different initial
+guesses produced nearly identical parameter
+estimates and objective function values.
+All obtained solutions satisfied the
+Feller condition.
+
+These results suggest that the parameter
+estimation is robust to the tested initial
+guesses. Nevertheless, global optimality
+cannot be guaranteed because the optimization
+method is local and only a limited number
+of starting points were investigated.
+
+The assignment demonstrates how statistical
+model calibration can be formulated as
+a numerical optimization problem and
+solved using existing mathematical libraries.
+
+\clearpage
+\begin{thebibliography}{9}
+
+\bibitem{assignment}
+Uppsala University.
+\textit{Assignment 1: Black-box optimisation --
+parameter estimation in financial mathematics}.
+Course 1TD184 Optimisation,
+October 25, 2024.
+
+\bibitem{boost}
+Boost.Math Documentation.
+\textit{Noncentral Chi-Squared Distribution}.
+\url{https://www.boost.org/doc/libs/latest/libs/math/doc/html/math_toolkit/dist_ref/dists/nc_chi_squared_dist.html}
+
+\bibitem{nlopt}
+NLopt Documentation.
+\textit{NLopt Algorithms and General Reference}.
+\url{https://nlopt.readthedocs.io/en/latest/NLopt_Algorithms/}
+
+\end{thebibliography}
+
+\clearpage
+\appendix
+
+\section{C++ Implementation}
+
+The source code for the final BOBYQA implementation is included below when the file is available. The program was
+developed using C++17, Boost 1.92.0 (Homebrew revision 1) and
+NLopt 2.11.0.
+
+The experiments with different initial guesses
+can be reproduced by changing the initial
+parameter vector in the program.
+
+\IfFileExists{main.cc}{%
+\lstinputlisting[
+    language=C++,
+    caption={CIR parameter estimation in C++},
+    label={lst:complete_code},
+    basicstyle=\ttfamily\footnotesize,
+    numbers=left,
+    breaklines=true,
+    frame=single
+]{main.cc}%
+}{%
+  \textit{Source file not included in this preview. Upload the final}
+  \texttt{main.cc} \textit{to the project before submission.}%
+}
+
+
+\end{document}
